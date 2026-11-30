@@ -1,1 +1,12 @@
-{"hpa":null}
+{
+ "hpa": {
+  "source": "https://www.proteinatlas.org/download/proteinatlas.tsv.zip",
+  "downloaded": "2026-11-30",
+  "columns": [
+   "Blood concentration - Conc. blood MS [pg/L]",
+   "Blood concentration - Conc. blood IM [pg/L]"
+  ],
+  "n_ms": 4285,
+  "n_im": 501
+ }
+}

@@ -804,7 +804,7 @@ const MULTI_COLS={
   concms:/^plasma_conc_ms/i, concim:/^plasma_conc_im/i};
 /* plasma concentrations (pg/L, Human Protein Atlas) travel in the same reference file;
    kept for every row, including proteins the study did not classify */
-let PLASMA_CONC={}, PLASMA_CONC_N=0;
+let PLASMA_CONC={}, PLASMA_CONC_N=0, PLASMA_CONC_K=1;
 const ID_COLS=[["gene","gene_symbol"],["acc","uniprot_accession"],["prot","protein_names"]];
 let ID_CHOICE="gene";
 function detectMulti(head){
@@ -824,7 +824,7 @@ function buildMulti(rows,f){
     const g=normGene(r[idc]); if(!g) return;
     if(f.concms||f.concim){
       const ms=f.concms?parseFloat(String(r[f.concms]||"").replace(/,/g,"")):NaN, im=f.concim?parseFloat(String(r[f.concim]||"").replace(/,/g,"")):NaN;
-      if(ms>0) PLASMA_CONC[g]={v:ms,src:"MS"}; else if(im>0) PLASMA_CONC[g]={v:im,src:"IM"};
+      if(ms>0||im>0) PLASMA_CONC[g]={ms:ms>0?ms:null,im:im>0?im:null};
     }
     const o={
       c:String(r[f.cellline]||"").trim(),
@@ -835,6 +835,14 @@ function buildMulti(rows,f){
     };
     if(o.c||o.s||o.u) M[g]=o;
   });
+  /* MS (PeptideAtlas) and immunoassay estimates sit on different scales, so a protein
+     with only an immunoassay value is brought onto the MS scale by the median MS/IM
+     ratio of the proteins that have both, rather than mixed in raw */
+  const both=Object.values(PLASMA_CONC).filter(c=>c.ms&&c.im).map(c=>Math.log2(c.ms/c.im)).sort((x,y)=>x-y);
+  const k=both.length>=20?Math.pow(2,both[both.length>>1]):1;
+  Object.keys(PLASMA_CONC).forEach(g=>{const c=PLASMA_CONC[g];
+    PLASMA_CONC[g]=c.ms?{v:c.ms,src:"MS"}:{v:c.im*k,src:both.length>=20?"IM, rescaled to MS":"IM"};});
+  PLASMA_CONC_K=k;
   PLASMA_CONC_N=Object.keys(PLASMA_CONC).length;
   return M;
 }

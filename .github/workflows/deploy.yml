@@ -1,0 +1,57 @@
+name: Build data and publish the site
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Plasma concentrations come from the current Human Protein Atlas table; the page adds
+      # them to the classification, which it reads from the original supplementary tables.
+      - name: Extract Human Protein Atlas plasma concentrations
+        run: |
+          if curl -fsSL --retry 3 -o /tmp/proteinatlas.tsv.zip https://www.proteinatlas.org/download/proteinatlas.tsv.zip; then
+            python3 tools/build_hpa.py /tmp/proteinatlas.tsv.zip data/hpa_plasma_concentrations.tsv data/build_info.json
+          else
+            echo "::warning::Human Protein Atlas download failed; the committed extract is published unchanged."
+          fi
+
+      - name: Keep the extract in the repository
+        run: |
+          git add -N data/hpa_plasma_concentrations.tsv 2>/dev/null || true
+          if ! git diff --quiet -- data/hpa_plasma_concentrations.tsv; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add data/hpa_plasma_concentrations.tsv data/build_info.json
+            git commit -m "Update Human Protein Atlas plasma concentrations"
+            git push
+          fi
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

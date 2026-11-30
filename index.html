@@ -2698,7 +2698,7 @@ function drawPlasma(R){
   $("#pePngB").onclick=()=>svgToPng(peSvg(E,860,400,true),`visor_plasma_enrichment_${ACTIVE}.png`,300);
   wirePeTip(E);
 }
-function peConc(v){const u=[[1e12,"g/L"],[1e9,"mg/L"],[1e6,"µg/L"],[1e3,"ng/L"],[1,"pg/L"]].find(([k])=>v>=k)||[1,"pg/L"]; return `${+(v/u[0]).toPrecision(2)} ${u[1]}`;}
+function peConc(v){v*=1+1e-9; const u=[[1e12,"g/L"],[1e9,"mg/L"],[1e6,"µg/L"],[1e3,"ng/L"],[1,"pg/L"]].find(([k])=>v>=k)||[1,"pg/L"]; return `${+(v/u[0]).toPrecision(2)} ${u[1]}`;}
 function peSvg(E,W,H,standalone){
   const m={l:64,r:24,t:30,b:50}, pw=W-m.l-m.r, ph=H-m.t-m.b, P=E.pts;
   const xs=P.map(q=>q.x/L2_10), ys=P.map(q=>q.y);

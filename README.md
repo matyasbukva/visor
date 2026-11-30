@@ -9,7 +9,7 @@ It does **not** count vesicles, size them or judge their integrity, and it is no
 ## What you get
 
 - **Composition of the measured protein mass**: sEV, NV-dual, NV, unclassified and unmatched shares, weighted by intensity or counted per protein, with the provenance of every call (classified in your matrix, or transferred from conditioned medium).
-- **Enrichment over plasma** (serum/plasma samples): how many times more vesicle cargo the preparation holds relative to soluble plasma protein than whole plasma does, with a bootstrap interval, plus the lipoprotein markers APOB (LDL/VLDL) and APOA1 (HDL).
+- **Enrichment over plasma** (serum/plasma samples): how many times more vesicle cargo the preparation holds relative to soluble plasma protein than whole plasma does, with a bootstrap interval, plus the lipoprotein markers APOB (LDL/VLDL) and APOA1 (HDL). Proteins are compared at equal plasma concentration, because mass spectrometry compresses the dynamic range and vesicle proteins are orders of magnitude rarer in plasma than soluble ones; on the neat-serum run of Morales-Sanfrutos et al. this gives ×1.2 (95% CI 0.4–2.1), where a fixed proportional comparison gives ×3.3. The reference is the Human Protein Atlas or, better, a neat plasma or serum sample measured with your own method in the same table. The estimate is conservative near the detection limit.
 - **Group comparison corrected for purity**: tests every protein between two groups of samples as measured and at equal purity, and flags differences that only reflect how clean the preparations were.
 - **Cellular component over-representation** (Gene Ontology), the **MISEV2023** marker check, per-protein attribution, figures as SVG or 300-dpi PNG, CSV/JSON exports and a methods paragraph.
 

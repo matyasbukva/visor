@@ -456,7 +456,7 @@ details.ownref[open]>summary{margin-bottom:10px}
       </label>
     </div>
     <div id="plasmaBlock" class="hidden">
-      <div class="blocklabel">Enrichment over plasma</div>
+      <div class="blocklabel">Relative enrichment over plasma</div>
       <div id="plasmaEnr"></div>
     </div>
     <div class="blocklabel">Cellular components</div>
@@ -2221,7 +2221,8 @@ function toJson(){
       plasma_enrichment:(()=>{const E=peGet(R); return E&&E.lf!=null?{
         reference:E.ref, method:"matched by plasma concentration (decade bins)",
         vesicle_over_soluble_fold:+Math.pow(2,E.lf).toPrecision(4),ci95:E.lo!=null?[+Math.pow(2,E.lo).toPrecision(3),+Math.pow(2,E.hi).toPrecision(3)]:null,
-        n_sev:E.nSev,n_sev_detected:E.nSevAll,n_soluble_anchor:E.nAnc,
+        n_sev:E.nSev,n_sev_detected:E.nSevAll,n_soluble_anchor:E.nAnc,indicative_only:!!E.small,
+        sensitivity:Object.fromEntries(Object.entries(E.sens||{}).map(([w,v])=>[`${w}_decade_steps`,+Math.pow(2,v.lf).toPrecision(3)])),
         lipoprotein_fold:Object.fromEntries(Object.entries(E.lipo).map(([g,v])=>[g,+Math.pow(2,v).toPrecision(3)]))}:null;})(),
       proteins:R.proteins.map(p=>({gene:p.gene,class:p.cls,module:p.mod,evidence:p.src,mass_fraction:+p.frac.toFixed(6)}))
     }]))},null,2);}
@@ -2622,6 +2623,7 @@ $("#expTxt").onclick=()=>{const t=toText();$("#expOut").textContent=t;dl("visor_
 const PE_SKIP=new Set(("FGA FGB FGG F2 F5 F8 F13A1 F13B VWF PLG SERPINC1 KNG1 PF4 PF4V1 PPBP THBS1 SPARC "+
   "TGFB1 PDGFA PDGFB SELP CXCL12 TAGLN2").split(" "));
 const LIPO_SET={APOB:"LDL / VLDL",APOA1:"HDL"};
+const PE_MIN_RELIABLE=20;
 const L2_10=Math.log2(10);
 function peName(R){ return Object.keys(RESULTS).find(k=>RESULTS[k]===R); }
 function peReference(R){
@@ -2629,11 +2631,11 @@ function peReference(R){
 }
 function peMed(v){const a=v.slice().sort((x,y)=>x-y),n=a.length;return n?(n%2?a[n>>1]:(a[n/2-1]+a[n/2])/2):NaN;}
 /* soluble reference curve: decade bins of plasma concentration, >=3 NV proteins each */
-function peCurve(anc){
-  const bins={}; anc.forEach(q=>{const k=Math.floor(q.x/L2_10); (bins[k]=bins[k]||[]).push(q.d);});
-  const pts=Object.keys(bins).map(Number).filter(k=>bins[k].length>=3).sort((a,b)=>a-b).map(k=>[(k+0.5)*L2_10,peMed(bins[k]),bins[k].length]);
+function peCurve(anc,w=1){
+  const bw=w*L2_10, bins={}; anc.forEach(q=>{const k=Math.floor(q.x/bw); (bins[k]=bins[k]||[]).push(q.d);});
+  const pts=Object.keys(bins).map(Number).filter(k=>bins[k].length>=3).sort((a,b)=>a-b).map(k=>[(k+0.5)*bw,peMed(bins[k]),bins[k].length]);
   if(!pts.length) return null;
-  const lo=pts[0][0]-L2_10/2, hi=pts[pts.length-1][0]+L2_10/2;
+  const lo=pts[0][0]-bw/2, hi=pts[pts.length-1][0]+bw/2;
   const at=x=>{ if(x<lo||x>hi) return null; if(x<=pts[0][0]) return pts[0][1]; if(x>=pts[pts.length-1][0]) return pts[pts.length-1][1];
     for(let i=1;i<pts.length;i++) if(x<=pts[i][0]){const [x0,y0]=pts[i-1],[x1,y1]=pts[i]; return y0+(y1-y0)*(x-x0)/(x1-x0);} return null; };
   return {pts,lo,hi,at};
@@ -2668,6 +2670,16 @@ function plasmaEnrich(R){
   bs.sort((x,y)=>x-y);
   if(bs.length>=100){ out.lo=bs[Math.floor(bs.length*0.025)]; out.hi=bs[Math.ceil(bs.length*0.975)-1]; }
   out.lipo={}; Object.keys(LIPO_SET).forEach(g=>{const q=pts.find(z=>z.gene===g); if(q&&q.e!=null) out.lipo[g]=q.e;});
+  /* sensitivity to the matching width: the same estimate with half-decade and two-decade
+     steps. Wider steps leave more of the abundance difference inside each step and drift
+     upward; a large spread means the figure should be read as a range */
+  out.sens={};
+  [0.5,2].forEach(w=>{const cw=peCurve(anc,w); if(!cw) return;
+    const e=sevAll.map(q=>{const r=cw.at(q.x); return r==null?null:q.d-r;}).filter(v=>v!=null);
+    if(e.length>=5) out.sens[w]={lf:peMed(e),n:e.length};});
+  const sl=[out.lf,...Object.values(out.sens).map(v=>v.lf)];
+  out.spread=Math.max(...sl)-Math.min(...sl);
+  out.small=sev.length<PE_MIN_RELIABLE;
   return out;
 }
 function peGet(R){ const key="hpa|"+PLASMA_CONC_N; if(!R._pe||R._peKey!==key){ R._pe=plasmaEnrich(R); R._peKey=key; } return R._pe; }
@@ -2685,10 +2697,12 @@ function drawPlasma(R){
   const L=E.lipo, lc=g=>L[g]==null?`<div><div class="k">${g} · ${LIPO_SET[g]}</div><div class="v">—</div><div class="d">not detected, no reference value, or outside the matched range</div></div>`
     :`<div><div class="k">${g} · ${LIPO_SET[g]}</div><div class="v">×${fx(L[g])}</div><div class="d">relative to soluble plasma protein of the same concentration${L[g]>1?"; co-enriched with the vesicles":L[g]<-1?"; removed more thoroughly than soluble protein":""}</div></div>`;
   const ci=E.lo!=null?`<small>95% CI ×${fx(E.lo)}–${fx(E.hi)}</small>`:"";
+  const sv=E.sens||{}, sensTxt=(sv[0.5]||sv[2])?`<div class="d" style="margin-top:6px">Matching by half-decade steps gives ×${sv[0.5]?fx(sv[0.5].lf):"—"}, by two-decade steps ×${sv[2]?fx(sv[2].lf):"—"}${E.spread>1?`; <span style="color:#b45309">the estimate depends on the matching width, so read it as a range</span>`:""}.</div>`:"";
   const rng=E.hpa?`${peConc(Math.pow(2,E.curve.lo))} – ${peConc(Math.pow(2,E.curve.hi))}`:"the matched intensity range";
   box.innerHTML=`<div class="pecards">
-      <div><div class="k">Vesicle cargo over soluble plasma protein, at equal plasma concentration</div><div class="v">×${fx(E.lf)}${ci}</div>
-      <div class="d">median of ${E.nSev} sEV proteins${E.nSevAll>E.nSev?` (of ${E.nSevAll}; the rest lie outside ${rng})`:""}, each against soluble NV proteins of the same plasma concentration (${E.nAnc} in all). Whole plasma gives ×1. Conservative near the detection limit.</div></div>
+      <div><div class="k">Relative enrichment of vesicle-associated over soluble plasma proteins, matched by plasma abundance</div><div class="v">×${fx(E.lf)}${ci}</div>
+      <div class="d">median of ${E.nSev} sEV proteins${E.nSevAll>E.nSev?` (of ${E.nSevAll}; the rest lie outside ${rng})`:""}, each against soluble NV proteins of the same plasma concentration (${E.nAnc} in all). Whole plasma gives ×1. Conservative near the detection limit.</div>
+      ${sensTxt}${E.small?`<div class="d" style="color:#b45309;margin-top:6px">Based on fewer than ${PE_MIN_RELIABLE} sEV proteins: indicative only.</div>`:""}</div>
       ${lc("APOB")}${lc("APOA1")}
     </div>
     <div class="gcplotwrap" id="peplot">${peSvg(E,860,400)}</div>
@@ -3020,18 +3034,27 @@ function drawGcTable(){
 }
 function peMethods(R){
   const E=R&&peGet(R); if(!E||E.lf==null) return "";
+  const sv=E.sens||{};
   return `
 
-ENRICHMENT OVER PLASMA (${ACTIVE})
-Reference: plasma concentrations from the Human Protein Atlas blood resource.
-For each of ${E.n} matched proteins, log2 intensity minus log2 reference value (d) was
-taken. Because mass spectrometry compresses the dynamic range and vesicle proteins are far
-less abundant in plasma than soluble proteins, proteins were compared at equal plasma
-concentration: the soluble reference was the median d of NV-classified proteins per
-tenfold concentration step (${E.nAnc} proteins; lipoproteins and proteins altered by
-clotting or platelet release excluded), interpolated between steps, and each protein's
-enrichment was its d minus this reference. Over the ${E.nSev} sEV-classified proteins within
-the covered range, the median enrichment was ${fx(E.lf)}-fold${E.lo!=null?` (95% bootstrap interval over proteins ${fx(E.lo)}-${fx(E.hi)})`:""}; whole plasma gives 1-fold.`+(Object.keys(E.lipo).length?` Lipoprotein markers at their own concentration: ${Object.entries(E.lipo).map(([g,v])=>`${g} ${fx(v)}-fold`).join(", ")}.`:"");
+RELATIVE ENRICHMENT OF VESICLE-ASSOCIATED OVER SOLUBLE PLASMA PROTEINS (${ACTIVE})
+Plasma concentrations from the Human Protein Atlas blood resource were matched to ${E.n}
+detected proteins, and for each the log2 intensity minus the log2 plasma concentration
+(d) was taken. Because mass spectrometry compresses the dynamic range and vesicle proteins
+are far less abundant in plasma than soluble ones, proteins were compared at equal plasma
+abundance: the soluble reference was the median d of NV-classified proteins per tenfold
+concentration step (at least 3 per step; ${E.nAnc} proteins; lipoproteins and proteins altered
+by clotting or platelet release excluded), interpolated between steps, and each protein's
+enrichment was its d minus this reference. Over the ${E.nSev} sEV-classified proteins within the
+covered range the median enrichment was ${fx(E.lf)}-fold${E.lo!=null?` (95% bootstrap interval over
+proteins ${fx(E.lo)}-${fx(E.hi)})`:""}; whole plasma gives 1-fold.${(sv[0.5]||sv[2])?` With half-decade and two-decade steps
+the estimate was ${sv[0.5]?fx(sv[0.5].lf):"n/a"}- and ${sv[2]?fx(sv[2].lf):"n/a"}-fold.`:""}${E.small?` The estimate rests on fewer than ${PE_MIN_RELIABLE} sEV
+proteins and is indicative only.`:""} Assumptions: within a concentration step, mass-spectrometric
+response does not differ systematically between vesicle-associated and soluble proteins;
+Human Protein Atlas concentrations are accurate to about an order of magnitude; the
+classification of Morales-Sanfrutos et al. (2026) applies to this sample. Detection-limit
+truncation biases the estimate toward 1. On the neat-serum run of that study (expected
+1-fold) the procedure gives about 1.2-fold.`+(Object.keys(E.lipo).length?` Lipoprotein markers at their own concentration: ${Object.entries(E.lipo).map(([g,v])=>`${g} ${fx(v)}-fold`).join(", ")}.`:"");
 }
 function gcMethods(){
   const G=GC_RES, c={hold:0,purity:0,unres:0,revealed:0,ns:0}; G.rows.forEach(r=>c[r.flag]++);
